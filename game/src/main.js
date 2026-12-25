@@ -15,8 +15,10 @@ import {
 } from "./quests.js";
 import { createCamera, drawWorld, screenToWorld, updateCamera } from "./render-world.js";
 import {
-  drawDialogue, drawFullMap, drawHud, drawPauseScreen, drawRespawnScreen, drawStartScreen, drawWinScreen,
+  drawCoverTitle, drawDialogue, drawFullMap, drawHud, drawJournal, drawPauseScreen,
+  drawRespawnScreen, drawStartScreen, drawWinScreen,
 } from "./render-ui.js";
+import { checkAchievements, createWeather, updateWeather } from "./journal.js";
 
 const canvas = document.querySelector("#game-canvas");
 const statusElement = document.querySelector("#screen-reader-status");
@@ -53,6 +55,11 @@ function createState() {
   return {
     mode: "start",
     mapOpen: false,
+    journalOpen: false,
+    weather: createWeather(),
+    achievements: [],
+    achievementToast: null,
+    stats: { wispsDispersed: 0, sailedLake: false, springsUsed: 0 },
     time: 0,
     elapsed: 0,
     stage: 0,
@@ -118,6 +125,19 @@ function showToast(message, seconds = 3.4) {
   statusElement.textContent = message;
 }
 
+function celebrateAchievements() {
+  const fresh = checkAchievements(state);
+  if (!fresh.length) return;
+  const first = fresh[0];
+  state.achievementToast = { title: first.title, detail: first.detail, icon: first.icon, timer: 4.6 };
+  statusElement.textContent = `Honour earned: ${first.title}. ${first.detail}`;
+  spawnParticles(state.living, state.player.x, state.player.y - 70, {
+    count: 40, colors: ["#ffe08a", "#ffffff", "#7fe7ff"], speed: 130, lift: 120, life: 1.5, size: 6, shape: "star",
+  });
+  audio.collect();
+  saveProgress();
+}
+
 function saveProgress() {
   if (state.shot || state.mode === "start" || state.mode === "win") return;
   const snapshot = {
@@ -133,6 +153,9 @@ function saveProgress() {
     stamina: state.stamina,
     elapsed: state.elapsed,
     respawn: state.respawn,
+    achievements: state.achievements,
+    stats: state.stats,
+    weatherKind: state.weather.kind,
   };
   try {
     window.localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot));
@@ -158,6 +181,9 @@ function loadProgress() {
     state.stamina = clamp(Number(snapshot.stamina) || 100, 0, 100);
     state.elapsed = Math.max(0, Number(snapshot.elapsed) || 0);
     if (snapshot.respawn) state.respawn = snapshot.respawn;
+    state.achievements = Array.isArray(snapshot.achievements) ? snapshot.achievements : [];
+    if (snapshot.stats && typeof snapshot.stats === "object") Object.assign(state.stats, snapshot.stats);
+    if (["clear", "motes", "mist"].includes(snapshot.weatherKind)) state.weather.kind = snapshot.weatherKind;
     return true;
   } catch {
     return false;
@@ -180,6 +206,7 @@ function beginJourney(continueSaved = false) {
   const loaded = continueSaved ? loadProgress() : false;
   state.mode = "playing";
   state.mapOpen = false;
+  state.journalOpen = false;
   state.dialogue = null;
   updateCamera(state.camera, state, 0, true);
   showToast(loaded ? "Your saved road unfolds again." : "Meet Mira beside the village green.", 3.6);
@@ -192,12 +219,20 @@ function applyShotState(name) {
   state.mode = "playing";
   state.shotFrozen = true;
   if (name === "cover") {
-    state.stage = 2;
-    state.collectedShards = ["shard-meadow", "shard-market", "shard-marsh"];
-    state.discovered = ["emberwick", "home-shrine", "sunwheel", "mirror-lake", "pinewatch"];
-    state.player.x = 965; state.player.y = 2095; state.player.angle = -0.28;
-    state.vehicle.x = 1075; state.vehicle.y = 2215; state.vehicle.angle = -0.42;
-    state.time = 18.4; state.elapsed = 214; state.dusk = 0.34;
+    // Hero large in the foreground on Beacon Road: Emberwick and the shrine
+    // to the left, the lit Sunwheel pillar above, Mirror Lake opening to the
+    // right and the gold route running on toward the Lantern Beacon.
+    state.stage = 4;
+    state.collectedShards = ["shard-meadow", "shard-market", "shard-marsh", "shard-forest", "shard-bridge", "shard-lake"];
+    state.litBeacons = ["sunwheel"];
+    state.discovered = ["emberwick", "market", "home-shrine", "sunwheel", "mirror-lake", "pinewatch", "reedmarsh", "wheatmere"];
+    state.talkedTo = ["mira", "bram", "noor", "sella"];
+    state.achievements = ["first-light", "shard-seeker", "cartographer", "friend"];
+    state.stats.sailedLake = true;
+    state.weather.kind = "motes"; state.weather.blend = 1;
+    state.player.x = 1240; state.player.y = 1980; state.player.angle = -0.3;
+    state.vehicle.x = 1445; state.vehicle.y = 2105; state.vehicle.angle = -0.36;
+    state.time = 18.4; state.elapsed = 486; state.dusk = 0.52;
     state.health = 92; state.stamina = 76;
   } else if (name === "map") {
     state.stage = 4;
@@ -206,6 +241,11 @@ function applyShotState(name) {
     state.discovered = LANDMARKS.map((place) => place.id);
     state.player.x = 1685; state.player.y = 1635; state.player.angle = -0.12;
     state.vehicle.x = 1835; state.vehicle.y = 1785; state.vehicle.angle = -0.1;
+    state.talkedTo = ["mira", "bram", "noor", "sella", "pip"];
+    state.achievements = ["first-light", "shard-seeker", "cartographer", "wanderer", "friend", "lake-sailor"];
+    state.stats.sailedLake = true;
+    state.stats.wispsDispersed = 3;
+    state.weather.kind = "clear"; state.weather.blend = 1;
     state.time = 24.2; state.elapsed = 438; state.dusk = 0.46;
     state.mapOpen = true;
   } else if (name === "vehicle") {
@@ -213,12 +253,16 @@ function applyShotState(name) {
     state.collectedShards = ["shard-meadow", "shard-market", "shard-marsh", "shard-forest", "shard-bridge", "shard-lake"];
     state.litBeacons = ["sunwheel"];
     state.discovered = ["emberwick", "home-shrine", "sunwheel", "pinewatch", "mirror-lake", "lantern-coast", "wheatmere"];
-    state.player.x = 2415; state.player.y = 1615; state.player.angle = -0.2;
-    state.vehicle.x = 2415; state.vehicle.y = 1615; state.vehicle.angle = -0.2;
+    state.talkedTo = ["mira", "bram", "noor", "sella"];
+    state.achievements = ["first-light", "shard-seeker", "cartographer", "friend", "lake-sailor"];
+    state.stats.sailedLake = true;
+    state.weather.kind = "motes"; state.weather.blend = 1;
+    state.player.x = 2085; state.player.y = 1745; state.player.angle = -0.14;
+    state.vehicle.x = 2085; state.vehicle.y = 1745; state.vehicle.angle = -0.14;
     state.driving = true;
-    state.time = 31.6; state.elapsed = 512; state.dusk = 0.53;
+    state.time = 31.6; state.elapsed = 512; state.dusk = 0.58;
     state.health = 88; state.stamina = 82;
-    showToast("Crossing Mirror Lake.", 99);
+    showToast("✦ Sailing Mirror Lake toward the Lantern Beacon.", 99);
   } else if (name === "beacon") {
     state.stage = 7;
     state.collectedShards = [
@@ -227,9 +271,14 @@ function applyShotState(name) {
     ];
     state.litBeacons = ["sunwheel", "lantern", "skyroot"];
     state.discovered = LANDMARKS.map((place) => place.id);
-    state.player.x = 3635; state.player.y = 665; state.player.angle = -1.08;
-    state.vehicle.x = 3495; state.vehicle.y = 745; state.vehicle.angle = -0.72;
-    state.time = 42.8; state.elapsed = 786; state.dusk = 0.79;
+    state.talkedTo = ["mira", "bram", "noor", "sella", "tam", "pip"];
+    state.achievements = ["first-light", "three-lights", "shard-seeker", "cartographer", "wanderer", "friend", "lake-sailor"];
+    state.stats.sailedLake = true;
+    state.stats.wispsDispersed = 4;
+    state.weather.kind = "clear"; state.weather.blend = 1;
+    state.player.x = 3725; state.player.y = 725; state.player.angle = -1.95;
+    state.vehicle.x = 3470; state.vehicle.y = 800; state.vehicle.angle = -0.72;
+    state.time = 42.8; state.elapsed = 786; state.dusk = 0.86;
     state.health = 84; state.stamina = 68;
     for (let i = 0; i < 72; i += 1) {
       const angle = i * 2.399;
@@ -293,7 +342,7 @@ function nearestInteractable() {
 }
 
 function updatePrompt() {
-  if (state.mode !== "playing" || state.mapOpen || state.dialogue) {
+  if (state.mode !== "playing" || state.mapOpen || state.journalOpen || state.dialogue) {
     state.prompt = "";
     return;
   }
@@ -342,6 +391,7 @@ function interact() {
         showToast("Quest updated: gather three star shards.", 4);
       }
       if (npc.id === "noor") state.health = Math.min(100, state.health + 18);
+      celebrateAchievements();
       saveProgress();
     });
   } else if (found.kind === "sign") {
@@ -360,6 +410,7 @@ function interact() {
     });
     showToast(`${beacon.name} wakes in a ring of light.`, 4.6);
     audio.beacon();
+    celebrateAchievements();
     saveProgress();
   } else if (found.kind === "shrine") {
     if (state.stage === 7) {
@@ -375,6 +426,7 @@ function interact() {
     }
   } else if (found.kind === "spring") {
     state.health = Math.min(100, state.health + 42);
+    state.stats.springsUsed += 1;
     showToast(`${found.target.name} restores your lantern health.`, 3.4);
     spawnParticles(state.living, found.target.x, found.target.y - 18, {
       count: 36, colors: ["#9be7ff", "#ffffff", "#7fe7ff"], speed: 82, lift: 105, shape: "mote",
@@ -417,6 +469,8 @@ function lanternPulse() {
   state.lanternPulse = 0.55;
   state.pulseCooldown = 2.1;
   const dispersed = disperseWispsNear(state.living, state.player.x, state.player.y, 185);
+  state.stats.wispsDispersed += dispersed;
+  if (dispersed) celebrateAchievements();
   spawnParticles(state.living, state.player.x, state.player.y - 24, {
     count: 42, colors: ["#ffe08a", "#fff6cf", "#7fe7ff"], speed: 155, lift: 45, life: 0.9, shape: "star",
   });
@@ -472,6 +526,7 @@ function winQuest() {
   }
   try { window.localStorage.removeItem(SAVE_KEY); } catch { /* storage is optional */ }
   state.hasSave = false;
+  celebrateAchievements();
   audio.win();
   statusElement.textContent = "You lit all three beacons and brought the light home.";
 }
@@ -493,6 +548,7 @@ function collectNearbyShards() {
       3.6,
     );
     audio.collect();
+    celebrateAchievements();
     saveProgress();
   }
 }
@@ -519,7 +575,10 @@ function updateMovement(dt) {
 
   const sprinting = input.isDown("ShiftLeft", "ShiftRight") && state.stamina > 1 && magnitude > 0.1;
   if (sprinting && !state.driving) state.stamina = Math.max(0, state.stamina - dt * 24);
-  else state.stamina = Math.min(100, state.stamina + dt * (magnitude > 0.1 ? 9 : 18));
+  else {
+    const moteMending = state.weather.kind === "motes" ? 2.1 : 1;
+    state.stamina = Math.min(100, state.stamina + dt * (magnitude > 0.1 ? 9 : 18) * moteMending);
+  }
 
   const terrain = terrainAt(state.player.x, state.player.y);
   const thorn = thornAt(state.player.x, state.player.y);
@@ -570,7 +629,10 @@ function updateMovement(dt) {
     state.vehicle.x = state.player.x;
     state.vehicle.y = state.player.y;
     state.vehicle.angle = state.player.angle;
-    if (terrain === "water" && state.player.moving && Math.random() < dt * 5) audio.splash();
+    if (terrain === "water" && state.player.moving) {
+      if (!state.stats.sailedLake) { state.stats.sailedLake = true; celebrateAchievements(); }
+      if (Math.random() < dt * 5) audio.splash();
+    }
   }
 
   if (thorn && !state.driving) {
@@ -591,6 +653,7 @@ function handleButton(id) {
   else if (id === "resume") { state.mode = "playing"; audio.click(); }
   else if (id === "restart" || id === "play-again") resetGame("playing");
   else if (id === "close-map") { state.mapOpen = false; audio.click(); }
+  else if (id === "close-journal") { state.journalOpen = false; audio.click(); }
   else if (id === "dialogue-next") advanceDialogue();
   else if (id === "mute") {
     state.muted = audio.toggleMute();
@@ -606,7 +669,7 @@ function handleClicks() {
       handleButton(button.id);
       continue;
     }
-    if (state.mode === "playing" && !state.mapOpen && !state.dialogue) {
+    if (state.mode === "playing" && !state.mapOpen && !state.journalOpen && !state.dialogue) {
       const world = screenToWorld(state.camera, click.x, click.y);
       state.travelMarker = {
         x: clamp(world.x, 80, 4120),
@@ -621,7 +684,7 @@ function handleClicks() {
     }
   }
   if (!input.mouse.down) state.mouseSteering = false;
-  if (state.mouseSteering && input.mouse.down && state.mode === "playing" && !state.mapOpen) {
+  if (state.mouseSteering && input.mouse.down && state.mode === "playing" && !state.mapOpen && !state.journalOpen) {
     const world = screenToWorld(state.camera, input.mouse.x, input.mouse.y);
     state.travelMarker = { x: clamp(world.x, 80, 4120), y: clamp(world.y, 80, 2920) };
   }
@@ -630,10 +693,18 @@ function handleClicks() {
 function handleKeys() {
   if (input.consumePressed("KeyM") && (state.mode === "playing" || state.mapOpen)) {
     state.mapOpen = !state.mapOpen;
+    if (state.mapOpen) state.journalOpen = false;
+    audio.click();
+  }
+  if ((input.consumePressed("KeyJ") || input.consumePressed("Tab")) &&
+      (state.mode === "playing" || state.journalOpen)) {
+    state.journalOpen = !state.journalOpen;
+    if (state.journalOpen) state.mapOpen = false;
     audio.click();
   }
   if (input.consumePressed("KeyP") || input.consumePressed("Escape")) {
     if (state.mapOpen) state.mapOpen = false;
+    else if (state.journalOpen) state.journalOpen = false;
     else if (state.mode === "playing") state.mode = "paused";
     else if (state.mode === "paused") state.mode = "playing";
   }
@@ -647,7 +718,7 @@ function handleKeys() {
   }
   if (state.mode === "win" && input.consumePressed("KeyR")) resetGame("playing");
   if (state.mode === "paused" && input.consumePressed("KeyR")) resetGame("playing");
-  if (state.mode !== "playing" || state.mapOpen) return;
+  if (state.mode !== "playing" || state.mapOpen || state.journalOpen) return;
   if (input.consumePressed("KeyE")) {
     if (state.dialogue) advanceDialogue();
     else interact();
@@ -663,6 +734,20 @@ function update(dt) {
 
   state.time += dt;
   state.toastTimer = Math.max(0, state.toastTimer - dt);
+  if (state.achievementToast) {
+    state.achievementToast.timer -= dt;
+    if (state.achievementToast.timer <= 0) state.achievementToast = null;
+  }
+  if (state.mode === "playing") {
+    const turned = updateWeather(state, dt);
+    if (turned) showToast(`${turned.icon} ${turned.toast}`, 4.2);
+    if (state.weather.kind === "motes" && Math.random() < dt * 7) {
+      spawnParticles(state.living,
+        state.player.x + (Math.random() - 0.5) * 900,
+        state.player.y - 260 - Math.random() * 160,
+        { count: 1, colors: ["#ffe9b0", "#ffffff"], speed: 14, lift: -6, life: 2.6, size: 3.4, shape: "mote", gravity: 26 });
+    }
+  }
   state.lanternPulse = Math.max(0, state.lanternPulse - dt);
   state.pulseCooldown = Math.max(0, state.pulseCooldown - dt);
   state.hurtCooldown = Math.max(0, state.hurtCooldown - dt);
@@ -680,7 +765,7 @@ function update(dt) {
     if (state.respawnTimer <= 0) finishRespawn();
   }
 
-  if (state.mode === "playing" && !state.mapOpen && !state.dialogue) {
+  if (state.mode === "playing" && !state.mapOpen && !state.journalOpen && !state.dialogue) {
     state.elapsed += dt;
     updateMovement(dt);
     collectNearbyShards();
@@ -690,6 +775,7 @@ function update(dt) {
       spawnParticles(state.living, discovered.x, discovered.y - 90, {
         count: 28, colors: ["#ffe08a", "#ffffff"], speed: 90, lift: 80, shape: "star",
       });
+      celebrateAchievements();
       saveProgress();
     }
     updateWisps(state.living, dt, state, (wisp) => {
@@ -716,6 +802,8 @@ function render() {
     drawHud(ctx, state, objective, input);
   }
   if (state.mapOpen) drawFullMap(ctx, state, objective, input);
+  if (state.journalOpen) drawJournal(ctx, state, input);
+  if (state.shot === "cover") drawCoverTitle(ctx, state);
   drawDialogue(ctx, state, input);
   if (state.mode === "start") drawStartScreen(ctx, state, input);
   if (state.mode === "paused") drawPauseScreen(ctx, state, input);

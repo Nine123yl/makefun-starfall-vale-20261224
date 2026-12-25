@@ -22,6 +22,11 @@ function roundedRect(ctx, x, y, w, h, r) {
 }
 
 function windowGlow(ctx, x, y, w = 18, h = 24) {
+  const halo = ctx.createRadialGradient(x, y, 2, x, y, 44);
+  halo.addColorStop(0, "rgba(255,205,110,0.42)");
+  halo.addColorStop(1, "rgba(255,205,110,0)");
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(x, y, 44, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = "#5b4030";
   roundedRect(ctx, x - w / 2, y - h / 2, w, h, 4);
   ctx.fill();
@@ -103,10 +108,23 @@ export function drawRock(ctx, rock) {
 
 function drawHouseLike(ctx, building, time) {
   const { x, y, w, h } = building;
+  // Long golden-hour shadow raking away from the low sun.
+  ctx.save();
+  ctx.fillStyle = "rgba(52,52,66,0.20)";
+  ctx.beginPath();
+  ctx.moveTo(x - w / 2, y + h / 2);
+  ctx.lineTo(x + w / 2, y + h / 2);
+  ctx.lineTo(x + w / 2 + 86, y + h / 2 + 44);
+  ctx.lineTo(x - w / 2 + 60, y + h / 2 + 40);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
   softShadow(ctx, x, y + h / 2, w * 0.58, 24, 0.26);
   ctx.fillStyle = building.wall;
   roundedRect(ctx, x - w / 2, y - h / 2, w, h, 8);
   ctx.fill();
+  ctx.strokeStyle = "rgba(61,43,31,0.45)";
+  ctx.lineWidth = 3;
+  ctx.stroke();
   ctx.fillStyle = "rgba(120,82,52,0.18)";
   ctx.fillRect(x - w / 2, y + h / 2 - 18, w, 18);
   ctx.fillStyle = building.roof;
@@ -118,6 +136,17 @@ function drawHouseLike(ctx, building, time) {
   ctx.lineTo(x - w / 2 + 8, y - h / 2 + 24);
   ctx.closePath();
   ctx.fill();
+  ctx.strokeStyle = "rgba(61,43,31,0.5)";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  // Sunlit ridge line along the roof peak.
+  ctx.strokeStyle = "rgba(255,220,160,0.75)";
+  ctx.lineWidth = 4;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(x - w / 2 - 14, y - h / 2 + 6);
+  ctx.lineTo(x, y - h / 2 - 56);
+  ctx.stroke();
   ctx.strokeStyle = "rgba(80,45,32,0.35)";
   ctx.lineWidth = 4;
   for (let i = -3; i <= 3; i += 1) {
@@ -478,18 +507,25 @@ function drawPersonBody(ctx, person, palette, isPlayer = false) {
   const moving = person.moving;
   const bob = moving ? Math.abs(Math.sin(person.walkCycle)) * 4 : Math.sin(person.walkCycle) * 1.2;
   const facing = Math.cos(person.angle) < -0.18 ? -1 : 1;
-  softShadow(ctx, person.x, person.y + 18, 27, 10, 0.28);
+  const bodyScale = isPlayer ? 1.46 : 1.14;
+  softShadow(ctx, person.x, person.y + 18 * bodyScale / 1.14, 27 * bodyScale / 1.14, 10, 0.3);
   if (isPlayer) {
-    ctx.strokeStyle = "rgba(255,224,138,0.92)";
-    ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.ellipse(person.x, person.y + 22, 34, 13, 0, 0, Math.PI * 2); ctx.stroke();
+    // Warm lantern-light pool on the ground around the hero.
+    const pool = ctx.createRadialGradient(person.x, person.y + 6, 6, person.x, person.y + 6, 118);
+    pool.addColorStop(0, "rgba(255,214,130,0.34)");
+    pool.addColorStop(1, "rgba(255,214,130,0)");
+    ctx.fillStyle = pool;
+    ctx.beginPath(); ctx.ellipse(person.x, person.y + 10, 118, 52, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(255,224,138,0.95)";
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.ellipse(person.x, person.y + 30, 46, 17, 0, 0, Math.PI * 2); ctx.stroke();
     ctx.strokeStyle = "rgba(255,255,255,0.72)";
     ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.ellipse(person.x, person.y + 22, 42, 16, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(person.x, person.y + 30, 56, 21, 0, 0, Math.PI * 2); ctx.stroke();
   }
   ctx.save();
   ctx.translate(person.x, person.y - bob);
-  ctx.scale(facing * 1.14, 1.14);
+  ctx.scale(facing * bodyScale, bodyScale);
   const legSwing = moving ? Math.sin(person.walkCycle) * 13 : 3;
   ctx.strokeStyle = "#3d3348"; ctx.lineWidth = 9; ctx.lineCap = "round";
   ctx.beginPath(); ctx.moveTo(-6, 8); ctx.lineTo(-8 + legSwing, 27); ctx.stroke();
@@ -502,6 +538,14 @@ function drawPersonBody(ctx, person, palette, isPlayer = false) {
   ctx.quadraticCurveTo(27, -4, 20, 20);
   ctx.quadraticCurveTo(0, 29, -22, 18);
   ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(24,32,40,0.65)";
+  ctx.lineWidth = 3.4;
+  ctx.stroke();
+  // Cloak fold shading so the silhouette reads at a glance.
+  ctx.strokeStyle = "rgba(0,0,0,0.20)";
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-8, -36); ctx.quadraticCurveTo(-12, -6, -9, 20); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(9, -38); ctx.quadraticCurveTo(13, -8, 10, 20); ctx.stroke();
   ctx.fillStyle = palette.accent;
   ctx.beginPath();
   ctx.moveTo(-18, 14); ctx.quadraticCurveTo(0, 24, 19, 13); ctx.lineTo(16, 24); ctx.quadraticCurveTo(0, 32, -15, 24); ctx.closePath(); ctx.fill();
@@ -530,13 +574,16 @@ function drawPersonBody(ctx, person, palette, isPlayer = false) {
     ctx.fillStyle = "#f4c46f"; ctx.fillRect(-27, -22, 11, 5);
     ctx.strokeStyle = "#5f412c"; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.moveTo(28, -1 + armSwing); ctx.lineTo(38, 8 + armSwing); ctx.stroke();
-    const glow = ctx.createRadialGradient(40, 17 + armSwing, 2, 40, 17 + armSwing, 54);
-    glow.addColorStop(0, "rgba(255,220,140,0.72)");
+    const glow = ctx.createRadialGradient(40, 17 + armSwing, 2, 40, 17 + armSwing, 78);
+    glow.addColorStop(0, "rgba(255,226,150,0.85)");
+    glow.addColorStop(0.4, "rgba(255,205,110,0.38)");
     glow.addColorStop(1, "rgba(255,190,92,0)");
     ctx.fillStyle = glow;
-    ctx.beginPath(); ctx.arc(40, 17 + armSwing, 54, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#3d2b1f"; roundedRect(ctx, 32, 5 + armSwing, 16, 22, 4); ctx.fill();
-    ctx.fillStyle = "#ffe08a"; roundedRect(ctx, 36, 10 + armSwing, 8, 12, 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(40, 17 + armSwing, 78, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#3d2b1f"; roundedRect(ctx, 30, 3 + armSwing, 20, 27, 5); ctx.fill();
+    ctx.strokeStyle = "#ffe08a"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#ffe08a"; roundedRect(ctx, 35, 9 + armSwing, 10, 15, 2); ctx.fill();
+    ctx.fillStyle = "#fff7d6"; ctx.beginPath(); ctx.arc(40, 16 + armSwing, 3.6, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = "#ff8fab"; ctx.lineWidth = 7;
     ctx.beginPath(); ctx.moveTo(-8, -34); ctx.quadraticCurveTo(-30, -26 + Math.sin(person.walkCycle * 0.7) * 5, -38, -12); ctx.stroke();
   }
@@ -544,7 +591,7 @@ function drawPersonBody(ctx, person, palette, isPlayer = false) {
 }
 
 export function drawTraveler(ctx, player) {
-  drawPersonBody(ctx, player, { cloak: "#315d63", hood: "#244f57", accent: "#f4c46f" }, true);
+  drawPersonBody(ctx, player, { cloak: "#3e7f88", hood: "#2e646e", accent: "#f4c46f" }, true);
 }
 
 export function drawVillager(ctx, npc) {
@@ -610,10 +657,11 @@ export function drawSailCart(ctx, vehicle, time, driving, inWater) {
   ctx.save();
   ctx.translate(vehicle.x, vehicle.y + bob);
   ctx.rotate(vehicle.angle);
-  ctx.scale(1.14, 1.14);
+  ctx.scale(1.34, 1.34);
   ctx.fillStyle = "#6b4630";
   ctx.beginPath();
   ctx.moveTo(-62, 18); ctx.quadraticCurveTo(-48, 42, 0, 46); ctx.quadraticCurveTo(54, 42, 70, 10); ctx.lineTo(52, -8); ctx.lineTo(-48, -8); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(40,28,20,0.7)"; ctx.lineWidth = 3.4; ctx.stroke();
   ctx.fillStyle = "#a97a4d";
   ctx.beginPath();
   ctx.moveTo(-52, 8); ctx.lineTo(58, 8); ctx.lineTo(42, 28); ctx.quadraticCurveTo(0, 38, -38, 28); ctx.closePath(); ctx.fill();
@@ -635,6 +683,15 @@ export function drawSailCart(ctx, vehicle, time, driving, inWater) {
   ctx.quadraticCurveTo(58 + sailBillow, -76, 48, -18);
   ctx.quadraticCurveTo(24, -30, 0, -24);
   ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(107,70,48,0.65)"; ctx.lineWidth = 3; ctx.stroke();
+  // Sail seams catching the dusk.
+  ctx.strokeStyle = "rgba(183,140,92,0.5)"; ctx.lineWidth = 2;
+  for (const t of [0.3, 0.55, 0.8]) {
+    ctx.beginPath();
+    ctx.moveTo(2, -108 + t * 84);
+    ctx.quadraticCurveTo(30 + sailBillow * t, -92 + t * 72, 46 - t * 6, -24 - (1 - t) * 8);
+    ctx.stroke();
+  }
   ctx.fillStyle = "#b6533f";
   ctx.beginPath();
   ctx.moveTo(0, -108); ctx.quadraticCurveTo(34 + sailBillow * 0.5, -88, 42, -58); ctx.quadraticCurveTo(20, -66, 0, -62); ctx.closePath(); ctx.fill();
@@ -645,12 +702,13 @@ export function drawSailCart(ctx, vehicle, time, driving, inWater) {
   roundedRect(ctx, -48, -22, 34, 30, 7); ctx.fill();
   ctx.fillStyle = "#f4c46f"; ctx.fillRect(-43, -14, 24, 5);
   if (driving) {
-    ctx.fillStyle = "#315d63";
+    ctx.fillStyle = "#3e7f88";
     ctx.beginPath(); ctx.ellipse(-24, -24, 19, 27, 0.08, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(24,32,40,0.6)"; ctx.lineWidth = 3; ctx.stroke();
     ctx.fillStyle = "#f0c39a"; ctx.beginPath(); ctx.arc(-22, -55, 15, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#244f57";
+    ctx.fillStyle = "#2e646e";
     ctx.beginPath(); ctx.arc(-24, -59, 18, Math.PI, Math.PI * 2); ctx.quadraticCurveTo(-4, -42, -18, -39); ctx.quadraticCurveTo(-36, -43, -41, -52); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = "#315d63"; ctx.lineWidth = 9;
+    ctx.strokeStyle = "#3e7f88"; ctx.lineWidth = 9;
     ctx.beginPath(); ctx.moveTo(-12, -32); ctx.lineTo(12, -14); ctx.stroke();
   }
   const glow = ctx.createRadialGradient(58, -2, 2, 58, -2, 44);

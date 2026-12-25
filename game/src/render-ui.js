@@ -1,6 +1,7 @@
 // Screen-space interface: quest tracker, compass, maps, dialogue and menus.
 
-import { BEACONS, LANDMARKS, LAKE, RIVER, ROADS, STAR_SHARDS, WORLD, ZONES } from "./world-data.js";
+import { BEACONS, LANDMARKS, LAKE, NPCS, RIVER, ROADS, STAR_SHARDS, WORLD, ZONES } from "./world-data.js";
+import { ACHIEVEMENTS, journalSummary, weatherLabel } from "./journal.js";
 import { beaconCount, formatElapsed, shardCount } from "./quests.js";
 
 function panel(ctx, x, y, w, h, options = {}) {
@@ -102,7 +103,7 @@ function drawBeaconIcon(ctx, x, y, color, lit) {
 }
 
 function drawQuestTracker(ctx, state, objective) {
-  panel(ctx, 22, 20, 372, 132, { fill: "rgba(34,43,36,0.84)" });
+  panel(ctx, 22, 20, 372, 156, { fill: "rgba(34,43,36,0.86)" });
   ctx.fillStyle = "#f4c46f";
   ctx.font = "700 15px Georgia, serif";
   ctx.textAlign = "left";
@@ -127,6 +128,15 @@ function drawQuestTracker(ctx, state, objective) {
   ctx.font = "700 16px Georgia, serif";
   ctx.textAlign = "center";
   ctx.fillText(`${dist} m`, 356, 91);
+  ctx.textAlign = "left";
+  const weather = weatherLabel(state);
+  ctx.fillStyle = "rgba(255,243,214,0.82)";
+  ctx.font = "15px Georgia, serif";
+  ctx.fillText(`${weather.icon} ${weather.label}`, 42, 160);
+  ctx.fillStyle = "#f4c46f";
+  ctx.font = "700 15px Georgia, serif";
+  ctx.textAlign = "right";
+  ctx.fillText(`✦ ${state.achievements.length}/${ACHIEVEMENTS.length} honours · J journal`, 374, 160);
   ctx.textAlign = "left";
 }
 
@@ -303,6 +313,23 @@ function drawMinimap(ctx, state, objective, width) {
   ctx.textAlign = "right";
   ctx.fillText("M · full map", rect.x + rect.w - 2, rect.y + rect.h + 25);
   ctx.textAlign = "left";
+  // Compass rose pinned to the minimap's north-east corner.
+  const cx = rect.x + rect.w - 24;
+  const cy = rect.y + 26;
+  ctx.save();
+  ctx.fillStyle = "rgba(34,43,36,0.78)";
+  ctx.beginPath(); ctx.arc(cx, cy, 19, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "rgba(255,224,138,0.8)"; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = "#ffe08a";
+  ctx.beginPath(); ctx.moveTo(cx, cy - 14); ctx.lineTo(cx + 5, cy + 3); ctx.lineTo(cx, cy); ctx.lineTo(cx - 5, cy + 3); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "rgba(255,243,214,0.85)";
+  ctx.beginPath(); ctx.moveTo(cx, cy + 13); ctx.lineTo(cx + 4, cy + 2); ctx.lineTo(cx - 4, cy + 2); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#fff3d6";
+  ctx.font = "700 11px Georgia, serif";
+  ctx.textAlign = "center";
+  ctx.fillText("N", cx, cy - 22 + 4);
+  ctx.restore();
+  ctx.textAlign = "left";
 }
 
 function drawVitals(ctx, state, height) {
@@ -327,6 +354,9 @@ function drawVitals(ctx, state, height) {
   BEACONS.forEach((beacon, index) => {
     drawBeaconIcon(ctx, x + 238 + index * 34, y + 70, beacon.color, state.litBeacons.includes(beacon.id));
   });
+  ctx.fillStyle = "rgba(255,243,214,0.66)";
+  ctx.font = "12px Georgia, serif";
+  ctx.fillText("stamina", x + 18, y + 88);
 }
 
 function drawContextPrompt(ctx, state, width, height) {
@@ -364,7 +394,8 @@ function drawToast(ctx, state, width) {
 
 function drawFooterHints(ctx, state, width, height) {
   const phase = state.dusk < 0.28 ? "Golden hour" : state.dusk < 0.68 ? "Amber dusk" : "Starlit evening";
-  const text = `${phase} · ${formatElapsed(state.elapsed)} · WASD move · Click route · E talk · F sail-cart · Space lantern · M map`;
+  const weather = weatherLabel(state);
+  const text = `${phase} · ${weather.icon} ${weather.label} · ${formatElapsed(state.elapsed)} · WASD move · E talk · F sail-cart · Space lantern · M map · J journal`;
   ctx.font = "15px Georgia, serif";
   const w = ctx.measureText(text).width + 36;
   panel(ctx, width - w - 22, height - 58, w, 38, { fill: "rgba(34,43,36,0.70)", radius: 19, blur: 8 });
@@ -376,6 +407,28 @@ function drawFooterHints(ctx, state, width, height) {
   ctx.textBaseline = "alphabetic";
 }
 
+function drawAchievementToast(ctx, state, width, height) {
+  const toast = state.achievementToast;
+  if (!toast) return;
+  const alpha = Math.min(1, toast.timer / 0.5, (4.6 - toast.timer) / 0.35 + 0.2);
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, alpha);
+  const w = 430;
+  const x = width / 2 - w / 2;
+  const y = height - 196;
+  panel(ctx, x, y, w, 78, { fill: "rgba(63,44,24,0.94)", stroke: "rgba(255,224,138,0.95)", lineWidth: 2.5, radius: 20, blur: 26 });
+  drawShardIcon(ctx, x + 44, y + 39, 21, true);
+  ctx.fillStyle = "#f4c46f";
+  ctx.font = "700 14px Georgia, serif";
+  ctx.textAlign = "left";
+  ctx.fillText("HONOUR EARNED", x + 82, y + 30);
+  ctx.fillStyle = "#fff3d6";
+  ctx.font = "700 23px Georgia, serif";
+  ctx.fillText(`${toast.icon} ${toast.title}`, x + 82, y + 58);
+  ctx.restore();
+  ctx.textAlign = "left";
+}
+
 export function drawHud(ctx, state, objective, input) {
   const { width, height } = ctx.canvas;
   if (!state.mapOpen) {
@@ -383,9 +436,10 @@ export function drawHud(ctx, state, objective, input) {
     drawCompass(ctx, state, objective, width);
     drawMinimap(ctx, state, objective, width);
     drawVitals(ctx, state, height);
-    drawFooterHints(ctx, state, width, height);
+    if (state.shot !== "cover") drawFooterHints(ctx, state, width, height);
   }
   drawToast(ctx, state, width);
+  drawAchievementToast(ctx, state, width, height);
   drawContextPrompt(ctx, state, width, height);
   if (input.touch.active) {
     ctx.save();
@@ -419,14 +473,203 @@ export function drawFullMap(ctx, state, objective, input) {
   ctx.font = "18px Georgia, serif";
   ctx.fillStyle = "rgba(255,243,214,0.86)";
   ctx.fillText(objective.title, x + 34, y + 112);
-  const rect = { x: x + 34, y: y + 132, w: panelW - 68, h: panelH - 206 };
+  const sideW = 292;
+  const rect = { x: x + 34, y: y + 132, w: panelW - 68 - sideW - 22, h: panelH - 206 };
   drawMapBase(ctx, rect, state, objective, true);
+  drawMapSidebar(ctx, state, objective, x + panelW - 34 - sideW, y + 132, sideW, panelH - 206);
   ctx.fillStyle = "rgba(255,243,214,0.88)";
   ctx.font = "16px Georgia, serif";
   ctx.fillText("Gold dashes: your route   ★ star shard   ◆ beacon   ▲ sail-cart   white arrow: you", x + 34, y + panelH - 34);
   drawButton(ctx, state, input, {
     id: "close-map", label: "Close map · M", x: x + panelW - 204, y: y + 34, w: 170, h: 46,
   });
+}
+
+function progressRow(ctx, x, y, w, label, value, total, color) {
+  ctx.fillStyle = "rgba(255,243,214,0.9)";
+  ctx.font = "16px Georgia, serif";
+  ctx.textAlign = "left";
+  ctx.fillText(label, x, y);
+  ctx.fillStyle = "#ffe08a";
+  ctx.font = "700 16px Georgia, serif";
+  ctx.textAlign = "right";
+  ctx.fillText(`${value}/${total}`, x + w, y);
+  ctx.textAlign = "left";
+  ctx.fillStyle = "rgba(255,243,214,0.20)";
+  ctx.beginPath(); ctx.roundRect(x, y + 8, w, 9, 5); ctx.fill();
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.roundRect(x, y + 8, w * Math.min(1, value / total), 9, 5); ctx.fill();
+}
+
+function drawMapSidebar(ctx, state, objective, x, y, w, h) {
+  panel(ctx, x, y, w, h, { fill: "rgba(34,43,36,0.88)", radius: 20 });
+  const summary = journalSummary(state);
+  const weather = weatherLabel(state);
+  ctx.fillStyle = "#f4c46f";
+  ctx.font = "700 15px Georgia, serif";
+  ctx.textAlign = "left";
+  ctx.fillText("TRAVELLER'S JOURNAL", x + 22, y + 32);
+  ctx.fillStyle = "#fff3d6";
+  ctx.font = "700 20px Georgia, serif";
+  wrapText(ctx, objective.title, x + 22, y + 60, w - 44, 24, 1);
+  ctx.fillStyle = "rgba(255,243,214,0.85)";
+  ctx.font = "15px Georgia, serif";
+  ctx.fillText(`${weather.icon} ${weather.label}`, x + 22, y + 88);
+  let rowY = y + 120;
+  progressRow(ctx, x + 22, rowY, w - 44, "★ Star shards", summary.shardsFound, summary.shardsTotal, "#ffe08a"); rowY += 44;
+  progressRow(ctx, x + 22, rowY, w - 44, "◆ Beacons lit", beaconCount(state), 3, "#7fe7ff"); rowY += 44;
+  progressRow(ctx, x + 22, rowY, w - 44, "⌖ Landmarks found", summary.landmarksFound, summary.landmarksTotal, "#a9d18e"); rowY += 44;
+  progressRow(ctx, x + 22, rowY, w - 44, "♥ Villagers met", summary.villagersMet, summary.villagersTotal, "#ff8fab"); rowY += 44;
+  progressRow(ctx, x + 22, rowY, w - 44, "✦ Honours earned", summary.honoursEarned, summary.honoursTotal, "#d9a7ff"); rowY += 50;
+  ctx.fillStyle = "#f4c46f";
+  ctx.font = "700 14px Georgia, serif";
+  ctx.fillText("LATEST HONOURS", x + 22, rowY);
+  rowY += 26;
+  const earned = ACHIEVEMENTS.filter((a) => state.achievements.includes(a.id)).slice(-2);
+  ctx.font = "16px Georgia, serif";
+  if (!earned.length) {
+    ctx.fillStyle = "rgba(255,243,214,0.7)";
+    ctx.fillText("None yet — the road is young.", x + 22, rowY);
+    rowY += 26;
+  }
+  for (const honour of earned) {
+    ctx.fillStyle = "#ffe08a";
+    ctx.fillText(honour.icon, x + 22, rowY);
+    ctx.fillStyle = "#fff3d6";
+    ctx.fillText(honour.title, x + 48, rowY);
+    rowY += 26;
+  }
+  ctx.fillStyle = "rgba(255,243,214,0.72)";
+  ctx.font = "15px Georgia, serif";
+  ctx.fillText("Press J for the full journal", x + 22, y + h - 18);
+}
+
+export function drawJournal(ctx, state, input) {
+  const { width, height } = ctx.canvas;
+  ctx.fillStyle = "rgba(20,28,24,0.60)";
+  ctx.fillRect(0, 0, width, height);
+  const panelW = Math.min(width - 72, 1080);
+  const panelH = Math.min(height - 56, 664);
+  const x = width / 2 - panelW / 2;
+  const y = height / 2 - panelH / 2;
+  panel(ctx, x, y, panelW, panelH, { fill: "rgba(43,52,42,0.97)", radius: 26, blur: 28 });
+  const summary = journalSummary(state);
+  const weather = weatherLabel(state);
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#f4c46f";
+  ctx.font = "700 16px Georgia, serif";
+  ctx.fillText("THE ROAD SO FAR", x + 36, y + 44);
+  ctx.fillStyle = "#fff3d6";
+  ctx.font = "700 38px Georgia, serif";
+  ctx.fillText("Traveller's Journal", x + 36, y + 86);
+  ctx.font = "17px Georgia, serif";
+  ctx.fillStyle = "rgba(255,243,214,0.88)";
+  ctx.fillText(
+    `${weather.icon} ${weather.label} · ★ ${summary.shardsFound}/${summary.shardsTotal} shards · ◆ ${beaconCount(state)}/3 beacons · ${formatElapsed(state.elapsed)} on the road`,
+    x + 36, y + 116,
+  );
+  drawButton(ctx, state, input, {
+    id: "close-journal", label: "Close journal · J", x: x + panelW - 226, y: y + 36, w: 190, h: 46,
+  });
+
+  const colW = (panelW - 72 - 36) / 3;
+  const colY = y + 152;
+  // Column 1: landmarks
+  let ly = colY;
+  ctx.fillStyle = "#f4c46f";
+  ctx.font = "700 17px Georgia, serif";
+  ctx.fillText(`⌖ LANDMARKS ${summary.landmarksFound}/${summary.landmarksTotal}`, x + 36, ly);
+  ly += 30;
+  ctx.font = "16px Georgia, serif";
+  for (const place of LANDMARKS) {
+    const found = state.discovered.includes(place.id);
+    ctx.fillStyle = found ? "#a9d18e" : "rgba(255,243,214,0.4)";
+    ctx.fillText(found ? "✓" : "·", x + 40, ly);
+    ctx.fillStyle = found ? "#fff3d6" : "rgba(255,243,214,0.45)";
+    ctx.fillText(found ? place.name : "Undiscovered", x + 64, ly);
+    ly += 25;
+  }
+  // Column 2: shards + villagers
+  const col2X = x + 36 + colW + 18;
+  let sy = colY;
+  ctx.fillStyle = "#f4c46f";
+  ctx.font = "700 17px Georgia, serif";
+  ctx.fillText(`★ STAR SHARDS ${summary.shardsFound}/${summary.shardsTotal}`, col2X, sy);
+  sy += 12;
+  STAR_SHARDS.forEach((shard, index) => {
+    const got = state.collectedShards.includes(shard.id);
+    drawShardIcon(ctx, col2X + 18 + (index % 6) * 40, sy + 18 + Math.floor(index / 6) * 42, 15, got);
+  });
+  sy += 108;
+  ctx.fillStyle = "#f4c46f";
+  ctx.font = "700 17px Georgia, serif";
+  ctx.fillText(`♥ VILLAGERS ${summary.villagersMet}/${summary.villagersTotal}`, col2X, sy);
+  sy += 30;
+  ctx.font = "16px Georgia, serif";
+  for (const npc of NPCS) {
+    const met = state.talkedTo.includes(npc.id);
+    ctx.fillStyle = met ? "#ff8fab" : "rgba(255,243,214,0.4)";
+    ctx.fillText(met ? "✓" : "·", col2X + 4, sy);
+    ctx.fillStyle = met ? "#fff3d6" : "rgba(255,243,214,0.45)";
+    ctx.fillText(met ? `${npc.name} — ${npc.role}` : "Someone you have not met", col2X + 28, sy);
+    sy += 25;
+  }
+  // Column 3: honours
+  const col3X = x + 36 + (colW + 18) * 2;
+  let hy = colY;
+  ctx.fillStyle = "#f4c46f";
+  ctx.font = "700 17px Georgia, serif";
+  ctx.fillText(`✦ HONOURS ${summary.honoursEarned}/${summary.honoursTotal}`, col3X, hy);
+  hy += 32;
+  for (const honour of ACHIEVEMENTS) {
+    const got = state.achievements.includes(honour.id);
+    ctx.fillStyle = got ? "#ffe08a" : "rgba(255,243,214,0.35)";
+    ctx.font = "700 17px Georgia, serif";
+    ctx.fillText(honour.icon, col3X + 2, hy);
+    ctx.fillStyle = got ? "#fff3d6" : "rgba(255,243,214,0.5)";
+    ctx.font = "700 16px Georgia, serif";
+    ctx.fillText(honour.title, col3X + 28, hy);
+    ctx.fillStyle = got ? "rgba(255,243,214,0.78)" : "rgba(255,243,214,0.42)";
+    ctx.font = "14px Georgia, serif";
+    wrapText(ctx, honour.detail, col3X + 28, hy + 19, colW - 34, 17, 1);
+    hy += 44;
+  }
+  ctx.fillStyle = "rgba(255,243,214,0.72)";
+  ctx.font = "15px Georgia, serif";
+  ctx.fillText("Weather turns on its own wheel: clear sky, rain of light motes, vale mist. Motes mend stamina; mist slows the wisps.", x + 36, y + panelH - 24);
+}
+
+// Title treatment for the deterministic cover scene.
+export function drawCoverTitle(ctx, state) {
+  const { width, height } = ctx.canvas;
+  ctx.save();
+  const shade = ctx.createLinearGradient(0, height - 240, 0, height);
+  shade.addColorStop(0, "rgba(20,28,24,0)");
+  shade.addColorStop(1, "rgba(20,28,24,0.62)");
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, height - 240, width, 240);
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#f4c46f";
+  ctx.font = "700 17px Georgia, serif";
+  ctx.fillText("A N   O P E N - W O R L D   B E A C O N   Q U E S T", width / 2, height - 128);
+  ctx.shadowColor = "rgba(20,28,24,0.75)";
+  ctx.shadowBlur = 22;
+  ctx.shadowOffsetY = 5;
+  ctx.fillStyle = "#fff3d6";
+  ctx.font = "700 84px Georgia, serif";
+  ctx.fillText("Starfall Vale", width / 2, height - 52);
+  ctx.shadowColor = "transparent";
+  ctx.strokeStyle = "rgba(255,224,138,0.9)";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(width / 2 - 300, height - 34);
+  ctx.lineTo(width / 2 - 26, height - 34);
+  ctx.moveTo(width / 2 + 26, height - 34);
+  ctx.lineTo(width / 2 + 300, height - 34);
+  ctx.stroke();
+  drawShardIcon(ctx, width / 2, height - 34, 13, true);
+  ctx.restore();
+  ctx.textAlign = "left";
 }
 
 export function drawDialogue(ctx, state, input) {
@@ -484,6 +727,7 @@ export function drawStartScreen(ctx, state, input) {
     ["Mouse click", "set a travel route"],
     ["E / F", "talk · enter sail-cart"],
     ["Space / M", "lantern pulse · map"],
+    ["J / Tab", "traveller's journal & honours"],
     ["Shift / P", "sprint · pause"],
   ];
   let controlY = y + 330;
@@ -530,7 +774,7 @@ export function drawPauseScreen(ctx, state, input) {
   ctx.fillText("Paused", width / 2, y + 108);
   ctx.font = "19px Georgia, serif";
   ctx.fillStyle = "rgba(255,243,214,0.88)";
-  wrapText(ctx, `${shardCount(state)}/12 shards · ${beaconCount(state)}/3 beacons · ${formatElapsed(state.elapsed)} on the road`, x + 60, y + 150, w - 120, 27, 2);
+  wrapText(ctx, `${shardCount(state)}/12 shards · ${beaconCount(state)}/3 beacons · ${state.achievements.length}/${ACHIEVEMENTS.length} honours · ${formatElapsed(state.elapsed)} on the road`, x + 60, y + 150, w - 120, 27, 2);
   ctx.textAlign = "center";
   drawButton(ctx, state, input, { id: "resume", label: "Resume journey", x: width / 2 - 150, y: y + 205, w: 300, h: 54, primary: true });
   drawButton(ctx, state, input, { id: "restart", label: "Restart quest", x: width / 2 - 150, y: y + 273, w: 300, h: 54 });

@@ -132,7 +132,7 @@ function drawTravelMarker(ctx, marker, time) {
   ctx.restore();
 }
 
-function drawWaterLife(ctx, camera, time) {
+function drawWaterLife(ctx, camera, time, state) {
   ctx.save();
   ctx.strokeStyle = "rgba(235,252,255,0.58)";
   ctx.lineCap = "round";
@@ -147,6 +147,71 @@ function drawWaterLife(ctx, camera, time) {
     ctx.beginPath();
     ctx.moveTo(x - length / 2, y);
     ctx.quadraticCurveTo(x, y - 6, x + length / 2, y);
+    ctx.stroke();
+  }
+  // Mirror Lake earns its name: a glitter path of dusk light and the
+  // shimmering reflections of the island shard and any lit beacon.
+  if (visible(camera, LAKE.x, LAKE.y, 620)) {
+    const glitter = seededRandom(424242);
+    for (let i = 0; i < 90; i += 1) {
+      const t = glitter();
+      const spread = 26 + t * 190;
+      const x = LAKE.x - 330 + t * 660 + (glitter() - 0.5) * spread;
+      const y = LAKE.y - 210 + t * 420 + Math.sin(time * 1.7 + i * 1.3) * 5;
+      const twinkle = 0.25 + 0.75 * Math.abs(Math.sin(time * 2.2 + i * 2.7));
+      ctx.fillStyle = `rgba(255,214,140,${(0.16 + state.dusk * 0.4) * twinkle})`;
+      const w = 14 + glitter() * 30;
+      ctx.beginPath(); ctx.ellipse(x, y, w, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    const reflections = [
+      { x: LAKE.x, y: LAKE.y + 66, color: "255,224,138", strength: 0.5 },
+      ...BEACONS.filter((b) => state.litBeacons.includes(b.id))
+        .map((b) => ({ x: b.x, y: LAKE.y - LAKE.ry + 96, color: b.id === "lantern" ? "127,231,255" : "255,207,110", strength: 0.42 })),
+    ];
+    for (const reflection of reflections) {
+      for (let i = 0; i < 16; i += 1) {
+        const wobble = Math.sin(time * 2.6 + i * 1.9) * (4 + i * 0.8);
+        const width = 46 - i * 2.1;
+        if (width <= 4) break;
+        ctx.fillStyle = `rgba(${reflection.color},${reflection.strength * (1 - i / 16)})`;
+        ctx.beginPath();
+        ctx.ellipse(reflection.x + wobble, reflection.y + i * 13, width, 3.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // The tiny shard island: a lone pine, ring stones and wildflowers.
+    ctx.fillStyle = "rgba(61,43,31,0.35)";
+    ctx.beginPath(); ctx.ellipse(LAKE.x + 8, LAKE.y + 34, 62, 17, 0, 0, Math.PI * 2); ctx.fill();
+    for (let i = 0; i < 7; i += 1) {
+      const a = i / 7 * Math.PI * 2 + 0.4;
+      ctx.fillStyle = "#8b9185";
+      ctx.beginPath();
+      ctx.ellipse(LAKE.x + Math.cos(a) * 52, LAKE.y + Math.sin(a) * 30, 10, 7, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = "#5d4030"; ctx.lineWidth = 7; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(LAKE.x - 16, LAKE.y + 22); ctx.lineTo(LAKE.x - 13, LAKE.y - 26); ctx.stroke();
+    for (let layer = 0; layer < 3; layer += 1) {
+      const width = 62 - layer * 15;
+      const baseY = LAKE.y - 8 - layer * 24;
+      ctx.fillStyle = ["#2f654a", "#3d7a52", "#579653"][layer];
+      ctx.beginPath();
+      ctx.moveTo(LAKE.x - 13 - width / 2, baseY);
+      ctx.quadraticCurveTo(LAKE.x - 13, baseY - 14, LAKE.x - 13 + width / 2, baseY);
+      ctx.lineTo(LAKE.x - 13, baseY - 44);
+      ctx.closePath(); ctx.fill();
+    }
+    for (let i = 0; i < 9; i += 1) {
+      ctx.fillStyle = ["#ff8fab", "#ffe08a", "#ffffff"][i % 3];
+      ctx.beginPath();
+      ctx.arc(LAKE.x - 40 + (i * 23) % 84, LAKE.y + 8 + (i * 13) % 26, 3.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Soft shoreline foam breathing against the sand.
+    ctx.strokeStyle = "rgba(240,252,255,0.35)";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.ellipse(LAKE.x, LAKE.y, LAKE.rx * 0.985 + Math.sin(time * 0.9) * 4, LAKE.ry * 0.985 + Math.sin(time * 0.9) * 3, -0.04, 0, Math.PI * 2);
     ctx.stroke();
   }
   for (let i = 0; i < RIVER.length - 1; i += 1) {
@@ -197,7 +262,7 @@ function drawGroundDetail(ctx, camera, time) {
   }
 }
 
-function drawMountainBackdrop(ctx, camera) {
+function drawMountainBackdrop(ctx, camera, dusk = 0.3) {
   const peaks = [
     [250, 210, 520, 330], [760, 150, 620, 390], [1320, 190, 560, 350],
     [2920, 230, 650, 420], [3520, 170, 760, 500], [4050, 300, 620, 430],
@@ -218,6 +283,19 @@ function drawMountainBackdrop(ctx, camera) {
     ctx.lineTo(x - w * 0.04, y - h * 0.28);
     ctx.lineTo(x + w * 0.08, y - h * 0.22);
     ctx.lineTo(x + w * 0.02, y - h * 0.36);
+    ctx.closePath(); ctx.fill();
+    // Atmospheric perspective: a haze veil so the peaks sit far behind
+    // the playable valley instead of on top of it.
+    const haze = ctx.createLinearGradient(x, y - h / 2, x, y + h / 2);
+    haze.addColorStop(0, `rgba(214,222,235,${0.10 + dusk * 0.22})`);
+    haze.addColorStop(1, `rgba(214,222,235,${0.34 + dusk * 0.3})`);
+    ctx.fillStyle = haze;
+    ctx.beginPath();
+    ctx.moveTo(x - w / 2, y + h / 2);
+    ctx.lineTo(x - w * 0.16, y - h / 2);
+    ctx.lineTo(x + w * 0.08, y - h * 0.22);
+    ctx.lineTo(x + w * 0.28, y - h * 0.42);
+    ctx.lineTo(x + w / 2, y + h / 2);
     ctx.closePath(); ctx.fill();
     ctx.fillStyle = "rgba(255,205,140,0.20)";
     ctx.beginPath();
@@ -284,6 +362,44 @@ function drawCloudShadows(ctx, camera, time) {
   ctx.restore();
 }
 
+function drawWeatherVeil(ctx, state, camera) {
+  const { weather, time, dusk } = state;
+  const mistStrength = (weather.kind === "mist" ? weather.blend : 0) + dusk * 0.16;
+  if (mistStrength > 0.03) {
+    ctx.save();
+    for (let i = 0; i < 12; i += 1) {
+      const drift = (time * (14 + i * 2.4) + i * 733) % (WORLD.width + 900);
+      const x = drift - 450;
+      const y = 240 + ((i * 461) % 2520) + Math.sin(time * 0.16 + i * 1.8) * 44;
+      if (!visible(camera, x, y, 560)) continue;
+      const band = ctx.createRadialGradient(x, y, 30, x, y, 460);
+      band.addColorStop(0, `rgba(226,234,242,${0.30 * mistStrength})`);
+      band.addColorStop(1, "rgba(226,234,242,0)");
+      ctx.fillStyle = band;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(1, 0.30);
+      ctx.beginPath(); ctx.arc(0, 0, 460, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  if (weather.kind === "motes") {
+    // A slow rain of light motes across the whole view.
+    const random = seededRandom(777001);
+    ctx.save();
+    for (let i = 0; i < 110; i += 1) {
+      const fall = (random() + time * (0.028 + random() * 0.02)) % 1;
+      const x = camera.x + random() * camera.viewWidth + Math.sin(time * 0.9 + i * 2.1) * 22;
+      const y = camera.y + fall * camera.viewHeight;
+      const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(time * 2.4 + i * 1.7));
+      ctx.fillStyle = `rgba(255,233,176,${0.75 * weather.blend * twinkle})`;
+      ctx.beginPath(); ctx.arc(x, y, 2.6 + (i % 3), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
 function drawAmbientCreatures(ctx, state, camera) {
   const { living, time, dusk } = state;
   for (const butterfly of living.butterflies) {
@@ -319,7 +435,12 @@ function drawAmbientCreatures(ctx, state, camera) {
       const y = baseY + Math.cos(time * 1.1 + i) * 18;
       if (!visible(camera, x, y, 30)) continue;
       const alpha = dusk * (0.35 + 0.65 * Math.abs(Math.sin(time * 1.8 + i)));
-      ctx.fillStyle = `rgba(255,232,150,${alpha})`;
+      const halo = ctx.createRadialGradient(x, y, 0, x, y, 17);
+      halo.addColorStop(0, `rgba(255,238,170,${alpha * 0.85})`);
+      halo.addColorStop(1, "rgba(255,238,170,0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(x, y, 17, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(255,246,200,${alpha})`;
       ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2); ctx.fill();
     }
   }
@@ -396,6 +517,79 @@ function drawWorldLabels(ctx, state, camera, objective) {
   }
 }
 
+// The sky above the valley: stars come out as dusk deepens, a crescent moon
+// climbs, and on starlit evenings aurora ribbons ripple over the highlands.
+function drawDuskSky(ctx, state, camera) {
+  const { dusk, time } = state;
+  const w = camera.screenWidth;
+  const h = camera.screenHeight;
+  if (dusk > 0.34) {
+    const random = seededRandom(20261225);
+    ctx.save();
+    for (let i = 0; i < 170; i += 1) {
+      const x = random() * w;
+      const y = Math.pow(random(), 1.7) * h * 0.62;
+      const twinkle = 0.4 + 0.6 * Math.abs(Math.sin(time * (0.8 + random()) + i));
+      const alpha = Math.min(1, (dusk - 0.34) * 2.4) * twinkle * (1 - y / (h * 0.72));
+      if (alpha <= 0.02) continue;
+      ctx.fillStyle = `rgba(255,250,230,${alpha})`;
+      const r = i % 17 === 0 ? 2.6 : 1.5;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      if (i % 17 === 0) {
+        ctx.strokeStyle = `rgba(255,250,230,${alpha * 0.55})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(x - 8, y); ctx.lineTo(x + 8, y);
+        ctx.moveTo(x, y - 8); ctx.lineTo(x, y + 8);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  if (dusk > 0.42) {
+    const moonX = w * 0.745;
+    const moonY = 118 - (dusk - 0.42) * 60;
+    const moonAlpha = Math.min(1, (dusk - 0.42) * 2.6);
+    ctx.save();
+    ctx.globalAlpha = moonAlpha;
+    const halo = ctx.createRadialGradient(moonX, moonY, 8, moonX, moonY, 92);
+    halo.addColorStop(0, "rgba(240,246,255,0.5)");
+    halo.addColorStop(1, "rgba(240,246,255,0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(moonX, moonY, 92, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#f6efdc";
+    ctx.beginPath(); ctx.arc(moonX, moonY, 30, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(58,64,104,0.55)";
+    ctx.beginPath(); ctx.arc(moonX + 17, moonY - 9, 25, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  if (dusk > 0.6) {
+    const strength = Math.min(1, (dusk - 0.6) * 3);
+    ctx.save();
+    for (let band = 0; band < 3; band += 1) {
+      const baseY = 58 + band * 42;
+      const colors = ["127,231,200", "150,190,255", "217,167,255"];
+      ctx.beginPath();
+      for (let x = -40; x <= w + 40; x += 40) {
+        const y = baseY + Math.sin(x * 0.004 + time * 0.35 + band * 1.7) * 30
+          + Math.sin(x * 0.011 - time * 0.22 + band) * 13;
+        if (x === -40) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      for (let x = w + 40; x >= -40; x -= 40) {
+        const y = baseY + 74 + band * 16 + Math.sin(x * 0.004 + time * 0.35 + band * 1.7) * 30;
+        ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      const ribbon = ctx.createLinearGradient(0, baseY - 30, 0, baseY + 110);
+      ribbon.addColorStop(0, `rgba(${colors[band]},${0.32 * strength})`);
+      ribbon.addColorStop(1, `rgba(${colors[band]},0)`);
+      ctx.fillStyle = ribbon;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
 export function drawWorld(ctx, state, terrainCanvas, objective) {
   const camera = state.camera;
   ctx.save();
@@ -404,8 +598,8 @@ export function drawWorld(ctx, state, terrainCanvas, objective) {
   drawTerrain(ctx, terrainCanvas, camera);
   ctx.scale(camera.zoom, camera.zoom);
   ctx.translate(-camera.x, -camera.y);
-  drawMountainBackdrop(ctx, camera);
-  drawWaterLife(ctx, camera, state.time);
+  drawMountainBackdrop(ctx, camera, state.dusk);
+  drawWaterLife(ctx, camera, state.time, state);
   drawGroundDetail(ctx, camera, state.time);
   if (visible(camera, 3260, 735, 420)) drawWaterfall(ctx, state.time);
   drawRoute(ctx, objective, state.time);
@@ -423,8 +617,10 @@ export function drawWorld(ctx, state, terrainCanvas, objective) {
   drawWorldLabels(ctx, state, camera, objective);
   drawCloudShadows(ctx, camera, state.time);
   drawAmbientCreatures(ctx, state, camera);
+  drawWeatherVeil(ctx, state, camera);
   ctx.restore();
 
+  drawDuskSky(ctx, state, camera);
   const warm = ctx.createLinearGradient(0, 0, camera.screenWidth, camera.screenHeight);
   warm.addColorStop(0, `rgba(255,190,92,${0.10 + state.dusk * 0.08})`);
   warm.addColorStop(0.55, "rgba(255,190,92,0)");
@@ -436,7 +632,7 @@ export function drawWorld(ctx, state, terrainCanvas, objective) {
     camera.screenWidth / 2, camera.screenHeight / 2, camera.screenHeight * 0.82,
   );
   vignette.addColorStop(0, "rgba(20,28,24,0)");
-  vignette.addColorStop(1, "rgba(20,28,24,0.34)");
+  vignette.addColorStop(1, `rgba(16,20,34,${0.34 + state.dusk * 0.16})`);
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, camera.screenWidth, camera.screenHeight);
 }

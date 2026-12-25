@@ -118,7 +118,9 @@ export function updateWisps(living, dt, state, onTouch) {
     let vy = Math.sin(state.time * 0.9 + wisp.phase) * 14;
     if (dist < 310 && state.mode === "playing") {
       const direction = lanternRepels ? -1 : 1;
-      const speed = lanternRepels ? 230 : dist < 120 ? 118 : 82;
+      // Vale mist hides your lantern-light: wisps hunt at half pace.
+      const mistFactor = state.weather?.kind === "mist" && !lanternRepels ? 0.5 : 1;
+      const speed = (lanternRepels ? 230 : dist < 120 ? 118 : 82) * mistFactor;
       vx += (dx / Math.max(dist, 1)) * speed * direction;
       vy += (dy / Math.max(dist, 1)) * speed * direction;
     } else {
